@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>출석체크</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 설정 화면 (Firebase 미설정 시) -->
+  <div id="setup-screen" class="setup-screen hidden">
+    <div class="setup-card">
+      <div class="setup-icon">🔥</div>
+      <h1 class="setup-title">Firebase 연동 설정</h1>
+      <p class="setup-desc">Firebase 콘솔에서 프로젝트를 만들고 아래 값을 입력하세요.<br>자세한 방법은 <code>README.md</code>를 참고하세요.</p>
+      <div class="form-group">
+        <label class="form-label">API Key</label>
+        <input class="form-input mono" id="cfg-api-key" placeholder="AIza..." />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Auth Domain</label>
+        <input class="form-input mono" id="cfg-auth-domain" placeholder="your-app.firebaseapp.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Project ID</label>
+        <input class="form-input mono" id="cfg-project-id" placeholder="your-project-id" />
+      </div>
+      <button class="btn-primary" id="btn-setup-save">저장하고 시작하기</button>
+      <p class="setup-note" id="setup-note"></p>
+    </div>
+  </div>
+
+  <!-- 메인 앱 -->
+  <div id="app" class="app hidden">
+    <header class="header">
+      <div class="header-top">
+        <div class="header-left">
+          <h1 class="logo">출석체크</h1>
+          <p class="date-label" id="today-label"></p>
+        </div>
+        <div class="header-right">
+          <div class="stats-row">
+            <div class="stat-pill">
+              <span class="stat-num" id="s-total">0</span>
+              <span class="stat-lbl">전체</span>
+            </div>
+            <div class="stat-pill green">
+              <span class="stat-num" id="s-in">0</span>
+              <span class="stat-lbl">출석</span>
+            </div>
+            <div class="stat-pill red">
+              <span class="stat-num" id="s-out">0</span>
+              <span class="stat-lbl">미출석</span>
+            </div>
+          </div>
+          <!-- 관리자 잠금/해제 버튼 (헤더 우측) -->
+          <button id="btn-admin-toggle" class="btn-admin-lock" title="관리자 모드">🔒</button>
+        </div>
+      </div>
+      <nav class="tabs">
+        <button class="tab active" data-tab="members">멤버</button>
+        <button class="tab" data-tab="add">등록</button>
+        <button class="tab" data-tab="log">로그</button>
+        <button class="tab" data-tab="settings">설정</button>
+      </nav>
+    </header>
+
+    <main class="main">
+      <!-- 멤버 목록 (입장/퇴장/삭제는 일반 사용자도 가능 — 별도 요청 없으면 유지) -->
+      <section id="tab-members" class="tab-section active">
+        <div class="toolbar">
+          <div class="filter-group">
+            <button class="filter active" data-filter="all">전체</button>
+            <button class="filter" data-filter="in">출석</button>
+            <button class="filter" data-filter="out">미출석</button>
+          </div>
+          <input class="search-input" id="search" type="text" placeholder="이름 검색" />
+        </div>
+        <div id="member-list" class="member-list">
+          <div class="loading-state">
+            <div class="spinner-large"></div>
+            <p>데이터 불러오는 중...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 멤버 등록 (관리자 전용) -->
+      <section id="tab-add" class="tab-section">
+        <!-- 잠금 화면 -->
+        <div id="add-lock" class="lock-card">
+          <div class="lock-icon">🔒</div>
+          <h2 class="card-title">관리자 인증 필요</h2>
+          <p class="settings-desc">멤버 등록은 관리자만 가능합니다.</p>
+          <div class="form-group">
+            <label class="form-label">비밀번호</label>
+            <input class="form-input" id="add-pw" type="password" placeholder="비밀번호 입력" maxlength="20" />
+          </div>
+          <button class="btn-primary" id="btn-add-pw-confirm">확인</button>
+          <p class="pw-error" id="add-pw-error"></p>
+        </div>
+        <!-- 실제 등록 폼 -->
+        <div id="add-content" class="hidden">
+          <div class="form-card">
+            <div class="admin-header">
+              <h2 class="card-title" style="margin-bottom:0">새 멤버 등록</h2>
+              <span class="admin-badge">관리자 모드</span>
+            </div>
+            <div class="form-group" style="margin-top:1.25rem">
+              <label class="form-label">이름</label>
+              <input class="form-input" id="inp-name" type="text" placeholder="홍길동" maxlength="10" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">전화번호</label>
+              <input class="form-input mono" id="inp-phone" type="tel" placeholder="010-0000-0000" maxlength="13" />
+            </div>
+            <button class="btn-primary" id="btn-add">
+              <span id="btn-add-text">등록하기</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 로그 (관리자 전용) -->
+      <section id="tab-log" class="tab-section">
+        <!-- 잠금 화면 -->
+        <div id="log-lock" class="lock-card">
+          <div class="lock-icon">🔒</div>
+          <h2 class="card-title">관리자 인증 필요</h2>
+          <p class="settings-desc">출석 로그는 관리자만 볼 수 있습니다.</p>
+          <div class="form-group">
+            <label class="form-label">비밀번호</label>
+            <input class="form-input" id="log-pw" type="password" placeholder="비밀번호 입력" maxlength="20" />
+          </div>
+          <button class="btn-primary" id="btn-log-pw-confirm">확인</button>
+          <p class="pw-error" id="log-pw-error"></p>
+        </div>
+        <!-- 실제 로그 -->
+        <div id="log-content" class="hidden">
+          <div class="section-header">
+            <h2 class="section-title">출석 로그 <span class="admin-badge">관리자 모드</span></h2>
+            <button class="btn-danger-ghost" id="btn-clear-log">초기화</button>
+          </div>
+          <div id="log-list" class="log-list"></div>
+        </div>
+      </section>
+
+      <!-- 설정 (관리자 전용) -->
+      <section id="tab-settings" class="tab-section">
+        <!-- 잠금 화면 -->
+        <div id="settings-lock" class="lock-card">
+          <div class="lock-icon">🔒</div>
+          <h2 class="card-title">관리자 인증 필요</h2>
+          <p class="settings-desc">설정 페이지는 관리자만 접근할 수 있습니다.</p>
+          <div class="form-group">
+            <label class="form-label">비밀번호</label>
+            <input class="form-input" id="admin-pw" type="password" placeholder="비밀번호 입력" maxlength="20" />
+          </div>
+          <button class="btn-primary" id="btn-pw-confirm">확인</button>
+          <p class="pw-error" id="pw-error"></p>
+        </div>
+        <!-- 실제 설정 -->
+        <div id="settings-content" class="hidden">
+          <div class="form-card">
+            <div class="admin-header">
+              <h2 class="card-title" style="margin-bottom:0">Firebase 설정</h2>
+              <span class="admin-badge">관리자 모드</span>
+            </div>
+            <p class="settings-desc" style="margin-top:1rem">설정을 변경하면 브라우저에 저장됩니다.</p>
+            <div class="form-group">
+              <label class="form-label">API Key</label>
+              <input class="form-input mono" id="s-api-key" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Auth Domain</label>
+              <input class="form-input mono" id="s-auth-domain" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Project ID</label>
+              <input class="form-input mono" id="s-project-id" />
+            </div>
+            <button class="btn-primary" id="btn-save-cfg">설정 저장 및 재시작</button>
+            <div style="margin-top:12px">
+              <button class="btn-ghost" id="btn-reset-all">⚠ 모든 데이터 및 설정 초기화</button>
+            </div>
+          </div>
+          <div class="form-card" style="margin-top:12px">
+            <h2 class="card-title">Firebase 보안 규칙 (Firestore)</h2>
+            <p class="settings-desc">Firebase 콘솔 → Firestore → Rules에 아래를 붙여넣으세요.</p>
+            <pre class="code-block">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}</pre>
+            <p class="settings-desc" style="margin-top:8px;color:#a8291e">※ 위 규칙은 테스트용입니다. 실서비스에서는 인증 기반 규칙으로 변경하세요.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 관리자 비밀번호 모달 (헤더 자물쇠 버튼용) -->
+  <div id="admin-modal-overlay" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="lock-icon">🔑</div>
+      <h2 class="card-title" id="modal-title">관리자 인증</h2>
+      <p class="settings-desc" id="modal-desc">비밀번호를 입력하면 모든 관리자 기능이 잠금 해제됩니다.</p>
+      <div class="form-group">
+        <label class="form-label">비밀번호</label>
+        <input class="form-input" id="modal-pw" type="password" placeholder="비밀번호 입력" maxlength="20" />
+      </div>
+      <button class="btn-primary" id="btn-modal-confirm">확인</button>
+      <p class="pw-error" id="modal-pw-error"></p>
+      <button class="btn-ghost" id="btn-modal-cancel" style="margin-top:8px">취소</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Firebase SDK -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
